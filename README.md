@@ -35,6 +35,23 @@ uv run proof audit /path/to/repo
 uv run proof audit .
 ```
 
+输出示例（检测到可疑结果）：
+```
+[1/5] 检查仓库配置的远程地址，确认是否指向 GitHub。
+执行命令：git remote -v
+origin  git@github.com:example/repo.git (fetch)
+origin  git@github.com:example/repo.git (push)
+
+……
+
+=== 检测总结 ===
+检测结果：发现 2 个可能来自 GitHub 的线索。
+可疑检查列表：
+- [远程仓库] 检查仓库配置的远程地址，确认是否指向 GitHub。
+- [源码引用] 扫描代码内容中对 GitHub 或 GitHub Actions 的引用。
+建议：请进一步核查仓库来源，并确认遵循原项目许可证。
+```
+
 ## 依赖
 
 - Python 3.9+

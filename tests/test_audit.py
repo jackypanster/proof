@@ -29,6 +29,7 @@ def test_audit_flags_github_repository(tmp_path: Path) -> None:
 
     assert result.exit_code == 2, result.output
     assert "github.com" in result.output.lower()
+    assert "建议：请进一步核查仓库来源" in result.output
 
 
 @pytest.mark.integration
@@ -55,3 +56,4 @@ def test_audit_cleans_local_repository(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "未发现 GitHub 指纹" in result.output
+    assert "建议：无需额外操作" in result.output

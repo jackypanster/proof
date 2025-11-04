@@ -5,37 +5,61 @@ import os
 import shlex
 import subprocess
 from pathlib import Path
-from typing import Sequence, Tuple
+from typing import List, NamedTuple, Sequence, Tuple
 
 import click
 
-# (key, label, command, allowed_returncodes)
-CHECKS: Sequence[Tuple[str, str, str, Tuple[int, ...]]] = (
-    ("remotes", "Git remotes", "git remote -v", (0,)),
-    (
+class Check(NamedTuple):
+    key: str
+    label: str
+    command: str
+    allowed_returncodes: Tuple[int, ...]
+    summary: str
+    display_label: str
+
+
+# key, label, command, allowed_returncodes, user-friendly summary, display_label
+CHECKS: Sequence[Check] = (
+    Check(
+        "remotes",
+        "Git remotes",
+        "git remote -v",
+        (0,),
+        "检查仓库配置的远程地址，确认是否指向 GitHub。",
+        "远程仓库",
+    ),
+    Check(
         "merge-signatures",
         "Merge signatures in recent history",
         "git log --pretty='%h | %an <%ae> | %cn <%ce> | %s' | "
         "egrep -i 'github|web-flow|Merge pull request|Co-authored-by' | head -n 50",
         (0,),
+        "查看最近的提交信息，寻找 GitHub 合并或协作痕迹。",
+        "提交历史",
     ),
-    (
+    Check(
         "noreply-emails",
         "GitHub noreply commit emails",
         "git log --pretty=%ae%n%ce | grep -Ei '@users\\.noreply\\.github\\.com|@noreply\\.github\\.com' | sort -u",
         (0,),
+        "统计提交者邮箱中是否出现 GitHub noreply 地址。",
+        "提交者邮箱",
     ),
-    (
+    Check(
         "github-directory",
         ".github configuration files",
         "test -d .github && find .github -maxdepth 2 -type f -print",
         (0, 1),
+        "检查仓库是否包含 `.github/` 配置文件。",
+        "配置目录",
     ),
-    (
+    Check(
         "source-references",
         "Source references to github.com or GitHub Actions",
-        "python: scan for 'github.com' or 'actions/' (ignore node_modules/dist, limit=50)",
+        "internal-scan",
         (0,),
+        "扫描代码内容中对 GitHub 或 GitHub Actions 的引用。",
+        "源码引用",
     ),
 )
 
@@ -101,15 +125,16 @@ def audit(repo_path: Path) -> None:
 
     _ensure_git_repository(repo_path)
 
-    suspicious = 0
-    for key, label, command, allowed in CHECKS:
-        click.secho(f"== {label} ==", bold=True)
-        click.secho(f"$ {command}", fg="blue")
-
-        if key == "source-references":
+    suspicious_checks: List[Tuple[str, str]] = []
+    total_checks = len(CHECKS)
+    for index, check in enumerate(CHECKS, 1):
+        click.secho(f"[{index}/{total_checks}] {check.summary}", fg="cyan")
+        if check.key == "source-references":
+            click.secho("执行方式：内部扫描（无需额外命令）", fg="blue")
             raw_stdout, raw_stderr, returncode = _search_source_references(repo_path)
         else:
-            result = _run_command(repo_path, command)
+            click.secho(f"执行命令：{check.command}", fg="blue")
+            result = _run_command(repo_path, check.command)
             raw_stdout = result.stdout
             raw_stderr = result.stderr
             returncode = result.returncode
@@ -117,26 +142,30 @@ def audit(repo_path: Path) -> None:
         stdout = raw_stdout.strip()
         stderr = raw_stderr.strip()
 
-        failed = returncode not in allowed or bool(stderr)
+        failed = returncode not in check.allowed_returncodes or bool(stderr)
         if failed:
             if stdout:
                 click.echo(stdout)
             if stderr:
                 click.secho("[stderr]", fg="yellow")
                 click.echo(stderr, err=True)
-            reason = f"退出码 {returncode}" if returncode not in allowed else "stderr 非空"
-            raise click.ClickException(f"检查 {key} 出错（{reason}）。")
+            reason = (
+                f"退出码 {returncode}"
+                if returncode not in check.allowed_returncodes
+                else "命令输出了错误信息"
+            )
+            raise click.ClickException(f"检查「{check.label}」未完成：{reason}。")
 
         if stdout:
             click.echo(stdout)
             # 对于 remotes 检查，只在包含 "github" 时才计入可疑
-            if key == "remotes":
+            if check.key == "remotes":
                 if "github" in stdout.lower():
-                    suspicious += 1
+                    suspicious_checks.append((check.display_label, check.summary))
             else:
-                suspicious += 1
+                suspicious_checks.append((check.display_label, check.summary))
         else:
-            click.echo("无结果。")
+            click.echo("未发现相关信息。")
 
         if stderr:
             click.secho("[stderr]", fg="yellow")
@@ -144,11 +173,20 @@ def audit(repo_path: Path) -> None:
 
         click.echo()
 
-    if suspicious:
-        click.secho(f"检测到 {suspicious} 个检查项包含可疑的 GitHub 指纹。", fg="yellow")
+    click.secho("=== 检测总结 ===", bold=True)
+    if suspicious_checks:
+        click.secho(
+            f"检测结果：发现 {len(suspicious_checks)} 个可能来自 GitHub 的线索。",
+            fg="yellow",
+        )
+        click.echo("可疑检查列表：")
+        for label, summary in suspicious_checks:
+            click.echo(f"- [{label}] {summary}")
+        click.secho("建议：请进一步核查仓库来源，并确认遵循原项目许可证。", fg="yellow")
         raise click.exceptions.Exit(2)
 
-    click.secho("未发现 GitHub 指纹。", fg="green")
+    click.secho("检测结果：未发现 GitHub 指纹。", fg="green")
+    click.secho("建议：无需额外操作，可继续安心使用该仓库。", fg="green")
     raise click.exceptions.Exit(0)
 
 
