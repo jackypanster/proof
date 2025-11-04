@@ -40,3 +40,17 @@ uv run proof audit .
 - Python 3.9+
 - uv 0.6+
 - git、bash、grep、find
+
+## 开发
+
+安装开发依赖（包含 pytest）：
+
+```bash
+uv sync --extra dev
+```
+
+运行测试（集成测试会克隆公开仓库并执行真实 git 操作，需要网络访问）：
+
+```bash
+uv run pytest
+```
